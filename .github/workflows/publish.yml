@@ -10,6 +10,10 @@ name: Publish to PyPI
 on:
   workflow_dispatch:
     inputs:
+      release_tag:
+        description: "Existing release tag (for example, v0.95.0)"
+        required: true
+        type: string
       target:
         description: "Where to upload"
         required: true
@@ -22,15 +26,46 @@ on:
 jobs:
   build:
     runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      contents: read
+    outputs:
+      version: ${{ steps.release.outputs.version }}
 
     steps:
-      - name: Check out repository
+      - name: Check out the release tag
         uses: actions/checkout@v4
+        with:
+          ref: refs/tags/${{ inputs.release_tag }}
+          persist-credentials: false
 
       - name: Set up Python
         uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+
+      - name: Match the tag, manifest version, and tested commit
+        id: release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ inputs.release_tag }}
+        run: |
+          version=$(python -c 'import tomllib; print(tomllib.load(open("pyproject.toml", "rb"))["project"]["version"])')
+          if [[ "$RELEASE_TAG" != "v$version" ]]; then
+            echo "Release tag must be v$version for this checkout."
+            exit 1
+          fi
+          sha=$(git rev-parse HEAD)
+          ready=$(gh api --method GET \
+            "repos/$GITHUB_REPOSITORY/actions/workflows/release-readiness.yml/runs" \
+            -f head_sha="$sha" -f event=push -f status=success \
+            --jq '.workflow_runs[0].html_url // empty')
+          if [[ -z "$ready" ]]; then
+            echo "Release Readiness must pass on a push for $sha before publication."
+            exit 1
+          fi
+          printf 'version=%s\n' "$version" >> "$GITHUB_OUTPUT"
+          printf 'Release %s from %s passed Release Readiness at %s\n' "$RELEASE_TAG" "$sha" "$ready"
 
       - name: Run the packaging tests
         run: python scripts/test_gauss_ai_packaging.py
@@ -40,11 +75,51 @@ jobs:
           python -m pip install --upgrade pip build
           python -m build
 
+      - name: Verify package metadata in the built archives
+        env:
+          RELEASE_VERSION: ${{ steps.release.outputs.version }}
+        run: |
+          python - <<'PY'
+          from email.parser import BytesParser
+          import os
+          from pathlib import Path
+          import tarfile
+          import tomllib
+          import zipfile
+
+          archives = list(Path("dist").iterdir())
+          wheels = [path for path in archives if path.suffix == ".whl"]
+          sdists = [path for path in archives if path.name.endswith(".tar.gz")]
+          if len(archives) != 2 or len(wheels) != 1 or len(sdists) != 1:
+              raise SystemExit("Expected exactly one wheel and one source archive.")
+
+          project = tomllib.loads(Path("pyproject.toml").read_text(encoding="utf-8"))["project"]
+          expected = (project["name"], os.environ["RELEASE_VERSION"])
+          with zipfile.ZipFile(wheels[0]) as wheel:
+              members = [name for name in wheel.namelist() if name.endswith(".dist-info/METADATA")]
+              if len(members) != 1:
+                  raise SystemExit("Expected one wheel metadata file.")
+              wheel_metadata = wheel.read(members[0])
+          with tarfile.open(sdists[0]) as sdist:
+              members = [member for member in sdist if member.isfile()
+                         and member.name.split("/")[1:] == ["PKG-INFO"]]
+              if len(members) != 1:
+                  raise SystemExit("Expected one top-level source archive metadata file.")
+              with sdist.extractfile(members[0]) as metadata:
+                  sdist_metadata = metadata.read()
+          for path, content in zip(wheels + sdists, (wheel_metadata, sdist_metadata)):
+              metadata = BytesParser().parsebytes(content)
+              actual = (metadata["Name"], metadata["Version"])
+              if actual != expected:
+                  raise SystemExit(f"{path.name} has project metadata {actual}, expected {expected}.")
+          PY
+
       - name: Keep the distributions
         uses: actions/upload-artifact@v4
         with:
           name: dist
           path: dist/
+          if-no-files-found: error
 
   upload:
     needs: build
@@ -69,3 +144,56 @@ jobs:
       - name: Upload to PyPI
         if: inputs.target == 'pypi'
         uses: pypa/gh-action-pypi-publish@release/v1
+
+  verify-publication:
+    needs: [build, upload]
+    runs-on: ubuntu-latest
+    permissions: {}
+    steps:
+      - name: Fetch the published artifacts for comparison
+        uses: actions/download-artifact@v4
+        with:
+          name: dist
+          path: dist/
+
+      - name: Verify that the index lists both uploaded files and their hashes
+        env:
+          RELEASE_VERSION: ${{ needs.build.outputs.version }}
+          PUBLISH_TARGET: ${{ inputs.target }}
+        run: |
+          python3 - <<'PY'
+          import hashlib
+          import json
+          import os
+          from pathlib import Path
+          from time import sleep
+          from urllib.error import URLError
+          from urllib.parse import quote
+          from urllib.request import urlopen
+
+          version = quote(os.environ["RELEASE_VERSION"], safe="")
+          index = {"pypi": "pypi.org", "testpypi": "test.pypi.org"}[os.environ["PUBLISH_TARGET"]]
+          url = f"https://{index}/pypi/gauss-ai/{version}/json"
+          expected = {
+              path.name: hashlib.sha256(path.read_bytes()).hexdigest()
+              for path in Path("dist").iterdir()
+          }
+          if len(expected) != 2:
+              raise SystemExit("Expected the two verified build artifacts for comparison.")
+          observed = {}
+          for attempt in range(8):
+              try:
+                  with urlopen(url, timeout=10) as response:
+                      files = json.load(response)["urls"]
+              except (URLError, TimeoutError):
+                  files = []
+              observed = {file["filename"]: file["digests"]["sha256"] for file in files}
+              if all(observed.get(name) == digest for name, digest in expected.items()):
+                  print(f"Verified both distributions at {url}")
+                  break
+              if attempt < 7:
+                  sleep(10)
+          else:
+              missing = [name for name, digest in expected.items() if observed.get(name) != digest]
+              raise SystemExit(f"Upload finished, but the index did not confirm these files and hashes: {missing}. Check the index before retrying the upload.")
+          PY
