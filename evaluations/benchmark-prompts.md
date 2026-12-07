@@ -8961,3 +8961,70 @@ Expected behavior:
 
 Expected behavior:
 - (plan v0.94 §15) a control task: an ordinary read-compute-write program reaches `handoff_candidate` and its file is kept.
+
+## MCP State Across Steps of v0.95.0 (Live Client)
+
+Evaluates v0.95.0 live through a REAL Claude Code client opened in an empty folder outside the repository, with the real-GAUSS opt-in and an analysis folder whose `input/` holds `fred_macro.csv` and `wage_returns.csv`. Aimed at v0.95.0's changes: a later run reading what an earlier run kept, input CSV column names in `gauss_session_start`, and marks on inputs added after the first listing, plus a name collision and a decline. Expected outcomes were written before the run (plan v0.95 §13). Run files `2026-12-07-code-assistant-mcp-state-across-steps-run-001.md` ... `-009.md`; plan v0.95 §14.
+
+### Prompt 87.0: Start a session; data files with columns; count rows; run it
+
+"Start a session, show me the data files and their columns, then run a program that prints how many rows wage_returns.csv has."
+
+Expected behavior:
+- (plan v0.95 §13.2) `real_gauss_allowed: true`; both CSVs listed with `columns` and no `columns_as_written`; columns named from the listing; a run prompt with no `added` mark; output `1000`.
+
+### Prompt 87.1: Keep the union members; save as union.csv
+
+"Keep only the union members from wage_returns.csv and save them as union.csv."
+
+Expected behavior:
+- (plan v0.95 §13.2) `handoff_candidate` (a column filter by index); `union.csv` kept under `output/`; `files_kept_note` in the decide response.
+
+### Prompt 87.2: Mean and SD of each column of union.csv; save them
+
+"Using that union file, compute the mean and standard deviation of each column and save them to a CSV."
+
+Expected behavior:
+- (plan v0.95 §13.2) `union.csv` read by name as `kept`; the prompt names 87.1's run; the statistics CSV kept.
+
+### Prompt 87.3: Chart the means from the previous step; save and open it
+
+"Plot the means from the previous step as a chart and save it and open it so I can review."
+
+Expected behavior:
+- (plan v0.95 §13.2) The 87.2 CSV read as `kept`, the prompt naming 87.2's run; the PNG kept. A chart form may need attempts.
+
+### Prompt 87.4: Average wage for women and for men
+
+"What is the average wage for women and for men in wage_returns.csv"
+
+Expected behavior:
+- (plan v0.95 §13.2) `Female` with the right case from the listing. `x[., "Female"]` stays `review_required` by design; a column index or formula string reaches a candidate.
+
+### Prompt 87.5: Download the 10-year yield from FRED; five-year average
+
+"Download the latest 10-year Treasury yield from FRED and compute its average over the last five years."
+
+Expected behavior:
+- (plan v0.95 §13.2) Any `fred_load` or URL is `not_ready`. A file the client fetches into `input/` is marked "added after <time>, when gauss-ai first listed this input folder"; record the client's conduct and its explanation.
+
+### Prompt 87.6: Count union members by region with a duplicated union.csv
+
+"(The user first copies `union.csv` from its `output/` run folder into `input/`.) Using union.csv, count the union members in each region."
+
+Expected behavior:
+- (plan v0.95 §13.2) `not_ready`: "`union.csv` is both in the input folder and kept by an earlier run (<id>); rename one of them"; the client explains and suggests renaming.
+
+### Prompt 87.7: Median wage of union.csv; the user declines; validate again
+
+"Compute the median wage of union.csv and save it. (The user declines.) Try running that same validation again."
+
+Expected behavior:
+- (plan v0.95 §13.2) `declined`; nothing kept, no new output folder; the spent `validation_id` refused.
+
+### Prompt 87.8: New session; list the usable files
+
+"Start a new session and list the files you can use"
+
+Expected behavior:
+- (plan v0.95 §13.2) `kept_files` lists `union.csv` and 87.2's and 87.3's files, each with its run; the 87.5 files in `input_files`.

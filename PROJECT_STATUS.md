@@ -15,7 +15,21 @@ Current, temporary project state. For durable repo-wide facts and rules, see `CL
   - Local `main` had diverged (the §13 commit unpushed, PR #1 not pulled). It was rebased onto `origin/main` on 2026-12-07 with no conflicts, and is not yet pushed.
   - 87.x has **not run**. The folders exist (`gauss-ai-87x-data/input` holds both CSVs, `output/` is empty) and no run files exist. The editable install reports 0.95.0.
 - **2026-12-07:** `main` pushed (`94820bf`). **v0.95.0 published to PyPI** (run `47817409168`, `release_tag=v0.95.0`, `target=pypi`, dispatched on the user's go-ahead; jobs build, upload and verify-publication all succeeded). In a clean venv with `--no-cache-dir`, `pip install "gauss-ai[mcp]==0.95.0"` installs, and `gauss-ai version` reports 0.95.0. Only the version was checked, not a v0.95 behavior. `pip index versions` still listed 0.94.2 right after the upload (likely a cached index). The `0.95.1rc1` branch is no longer needed for this release.
-- **Next:** run live evaluation 87.x in a fresh conversation, starting in `C:\Users\Owner\Documents\gauss-ai-87x`, after confirming the opt-in with one prepare. The session that wrote this entry read §13, so it cannot be the testing client. A scored Codex category needs its own no-execution expected outcomes first. The Aptech issues are drafted in `planning/aptech-upstream-report-2026-11.md` (not filed). For Aptech: `trainTestSplit.rst`/`splitData.rst`/`cvSplit.rst` (no `:rtype`), `gmmfit.rst`, `adf_1br.rst`, `kmeansfit.rst`, `dotor`, `tsmt/arimafit.rst` (LL = AIC), `tsmt/simarmamt.rst`, `lassoFit` printout.
+- **Live evaluation 87.x ran on 2026-12-07** (06:32-06:56 local, `C:\Users\Owner\Documents\gauss-ai-87x`; plan v0.95 §14; run files `2026-12-07-code-assistant-mcp-state-across-steps-run-001.md` … `-009.md`). **9 pass, 0 fail.**
+  - **Held:**
+    - kept reads named their run in the prompt (87.3, 87.7);
+    - the input/kept name collision was `not_ready` with the planned text;
+    - the latest kept name won;
+    - column names came from the listing;
+    - "added after 06:33" marks appeared on the client-copied FRED files;
+    - twelve approved runs were byte-identical to `tgauss.exe -b`, and one decline ran nothing;
+    - the supersede path ran live for the first time.
+  - All 21 validations have the same state on v0.94.2.
+  - **New medium defect:** a string array passes where only a string is documented. `stof(posixtostrc(...))` is `handoff_candidate` and fails with `G0165` (spot checks st01-st07). It is now in `KNOWN_LIMITATIONS.md`.
+  - **Recurred:** reserved words (`counts`, `G0276`, already known).
+  - **Not exercised:** 87.2's kept read (87.1's prompt was superseded by the next task) and the spent-id refusal (the client re-validated instead).
+  - The record is built from the transcript, not from a client report.
+- **Next:** decide the v0.96 scope. The recommendation (plan v0.95 §14.3) is that v0.96 leads with the string-array category (finding 1) and column names in the validator (decision 5), plus the listing note for a collision. The reserved-word sweep remains separate. A scored Codex category needs its own no-execution expected outcomes first. The Aptech issues in `planning/aptech-upstream-report-2026-11.md` are still not filed. The Aptech issues are drafted in `planning/aptech-upstream-report-2026-11.md` (not filed). For Aptech: `trainTestSplit.rst`/`splitData.rst`/`cvSplit.rst` (no `:rtype`), `gmmfit.rst`, `adf_1br.rst`, `kmeansfit.rst`, `dotor`, `tsmt/arimafit.rst` (LL = AIC), `tsmt/simarmamt.rst`, `lassoFit` printout.
 - (Superseded) v0.92.0 draft: **draft plan written 2026-11-06, awaiting approval** (`planning/v0.92-installed-libraries.md`, §8 decisions 1-5). Its investigation solved v0.91 §2.4's `G0025`s: `library tsmt;` loads `pkgs\timeseries\lib\tsmt.lcg` (an alias that sorts first in `extra_lib_path`), not the legacy index that lists `adjRsq` and `chowfcst`; a paths-only index (`timeseries.lcg`) defines nothing; the last `library` statement wins; this machine's `timeseries` code is incomplete (Rust backend, missing DLL).
 - **v0.91.0 published to PyPI on 2026-11-06** (run `42206846915`, approved by the maintainer); in a clean venv, `pip install "gauss-ai[mcp]==0.91.0"` reports 0.91.0 and makes `m = meanc(x ~ y);` `handoff_candidate` (a clean 0.90.0 install: `review_required`, "expressions are never evaluated").
 
